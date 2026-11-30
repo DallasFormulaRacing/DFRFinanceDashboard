@@ -1,0 +1,1204 @@
+diff --git a/my-nextjs-app/app/po/AddPurchaseOrder.tsx b/my-nextjs-app/app/po/AddPurchaseOrder.tsx
+index 1103823..8f143a9 100644
+--- a/my-nextjs-app/app/po/AddPurchaseOrder.tsx
++++ b/my-nextjs-app/app/po/AddPurchaseOrder.tsx
+@@ -4,10 +4,12 @@ import { useState } from "react";
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+ import { Label } from "@/components/ui/label";
++import { Badge } from "@/components/ui/badge";
+ 
+-import { PurchaseOrder, Subteam } from "@/app/types/po";
++import { PurchaseOrder, Subteam, SUBTEAMS } from "@/app/types/po";
+ 
+ interface AddPurchaseOrderFormProps {
++  /** Subteam currently being viewed - pre-selected in the form */
+   subteam: Subteam;
+   onAdd: (po: PurchaseOrder) => void;
+   onCancel: () => void;
+@@ -19,14 +21,10 @@ function createEmptyPO(subteam: Subteam): PurchaseOrder {
+     poNumber: "",
+     date: "",
+     vendor: "",
+-    category: "",
+-    requestedBy: "",
+-    subteam,
+     description: "",
+-    unitCost: 0,
+-    quantity: 0,
+-    totalCost: 0,
+-    status: "pending",
++    amount: 0,
++    status: "Pending",
++    subteams: [subteam],
+   };
+ }
+ 
+@@ -34,29 +32,31 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
+   const [newPO, setNewPO] = useState<PurchaseOrder>(createEmptyPO(subteam));
+ 
+   const handleInputChange = (field: keyof PurchaseOrder, value: string | number) => {
+-    const updated = { ...newPO, [field]: value };
++    setNewPO({ ...newPO, [field]: value });
++  };
+ 
+-    if (field === "unitCost" || field === "quantity") {
+-      const unitCost = field === "unitCost" ? Number(value) : Number(newPO.unitCost);
+-      const quantity = field === "quantity" ? Number(value) : Number(newPO.quantity);
+-      updated.totalCost = unitCost * quantity;
+-    }
++  // Subteam select: each pick is added as a chip, so a PO can be split across several
++  const addSubteam = (value: string) => {
++    if (!value || newPO.subteams.includes(value as Subteam)) return;
++    setNewPO({ ...newPO, subteams: [...newPO.subteams, value as Subteam] });
++  };
+ 
+-    setNewPO(updated);
++  const removeSubteam = (value: Subteam) => {
++    setNewPO({ ...newPO, subteams: newPO.subteams.filter((s) => s !== value) });
+   };
+ 
++  const remainingSubteams = SUBTEAMS.filter((s) => !newPO.subteams.includes(s));
++
+   const handleSubmit = () => {
+     if (
+       !newPO.poNumber ||
+       !newPO.date ||
+       !newPO.vendor ||
+-      !newPO.category ||
+-      !newPO.requestedBy ||
+       !newPO.description ||
+-      newPO.unitCost <= 0 ||
+-      newPO.quantity <= 0
++      newPO.amount <= 0 ||
++      newPO.subteams.length === 0
+     ) {
+-      alert("Please fill all fields with valid values.");
++      alert("Please fill all fields with valid values (and pick at least one subteam).");
+       return;
+     }
+     onAdd(newPO);
+@@ -66,10 +66,8 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
+   return (
+     <div className="border rounded-lg p-6 bg-card space-y-6">
+       <h2 className="text-lg font-semibold">Add New Purchase Order</h2>
+-      
+-      <div className="grid grid-cols-2 gap-4">
+-        {/* ID input removed as it's auto-generated */}
+ 
++      <div className="grid grid-cols-2 gap-4">
+         <div className="space-y-2">
+           <Label htmlFor="po-number">PO Number</Label>
+           <Input
+@@ -81,7 +79,7 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
+         </div>
+ 
+         <div className="space-y-2">
+-          <Label htmlFor="date">Date</Label>
++          <Label htmlFor="date">Date Requested</Label>
+           <Input
+             id="date"
+             type="date"
+@@ -100,26 +98,6 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
+           />
+         </div>
+ 
+-        <div className="space-y-2">
+-          <Label htmlFor="category">Category</Label>
+-          <Input
+-            id="category"
+-            placeholder="Enter Category"
+-            value={newPO.category}
+-            onChange={(e) => handleInputChange("category", e.target.value)}
+-          />
+-        </div>
+-
+-        <div className="space-y-2">
+-          <Label htmlFor="requested-by">Requested By</Label>
+-          <Input
+-            id="requested-by"
+-            placeholder="Enter Name"
+-            value={newPO.requestedBy}
+-            onChange={(e) => handleInputChange("requestedBy", e.target.value)}
+-          />
+-        </div>
+-
+         <div className="col-span-2 space-y-2">
+           <Label htmlFor="description">Description</Label>
+           <Input
+@@ -131,48 +109,62 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
+         </div>
+ 
+         <div className="space-y-2">
+-          <Label htmlFor="unit-cost">Unit Cost</Label>
++          <Label htmlFor="amount">Amount</Label>
+           <Input
+-            id="unit-cost"
++            id="amount"
+             type="number"
+             step="0.01"
+             min="0"
+             placeholder="0.00"
+-            value={newPO.unitCost || ""}
+-            onChange={(e) => handleInputChange("unitCost", parseFloat(e.target.value) || 0)}
+-          />
+-        </div>
+-
+-        <div className="space-y-2">
+-          <Label htmlFor="quantity">Quantity</Label>
+-          <Input
+-            id="quantity"
+-            type="number"
+-            min="0"
+-            placeholder="0"
+-            value={newPO.quantity || ""}
+-            onChange={(e) => handleInputChange("quantity", parseInt(e.target.value) || 0)}
++            value={newPO.amount || ""}
++            onChange={(e) => handleInputChange("amount", parseFloat(e.target.value) || 0)}
+           />
+         </div>
+ 
+         <div className="space-y-2">
+           <Label htmlFor="status">Status</Label>
+-          <Input
+-            id="status"
+-            value={newPO.status}
+-            disabled
+-            className="bg-muted"
+-          />
++          <Input id="status" value="Pending" disabled className="bg-muted" />
+         </div>
+ 
+-        <div className="space-y-2">
+-          <Label htmlFor="total-cost">Total Cost</Label>
+-          <Input
+-            id="total-cost"
+-            value={`$${newPO.totalCost.toFixed(2)}`}
+-            disabled
+-            className="bg-muted font-semibold"
+-          />
++        <div className="col-span-2 space-y-2">
++          <Label htmlFor="subteam">Subteams</Label>
++          <select
++            id="subteam"
++            value=""
++            onChange={(e) => addSubteam(e.target.value)}
++            disabled={remainingSubteams.length === 0}
++            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs disabled:opacity-50"
++          >
++            <option value="">
++              {remainingSubteams.length === 0 ? "All subteams added" : "Add a subteam..."}
++            </option>
++            {remainingSubteams.map((s) => (
++              <option key={s} value={s}>
++                {s}
++              </option>
++            ))}
++          </select>
++
++          <div className="flex flex-wrap gap-2 pt-1">
++            {newPO.subteams.map((s) => (
++              <Badge key={s} variant="secondary" className="gap-1">
++                {s}
++                <button
++                  type="button"
++                  aria-label={`Remove ${s}`}
++                  className="ml-1 hover:text-destructive"
++                  onClick={() => removeSubteam(s)}
++                >
++                  ×
++                </button>
++              </Badge>
++            ))}
++          </div>
++          {newPO.subteams.length > 1 && (
++            <p className="text-xs text-muted-foreground">
++              This PO&apos;s amount will be split evenly across {newPO.subteams.length} subteams in spend totals.
++            </p>
++          )}
+         </div>
+       </div>
+ 
+@@ -184,4 +176,4 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
+       </div>
+     </div>
+   );
+-}
+\ No newline at end of file
++}
+diff --git a/my-nextjs-app/app/po/purchaseTable.tsx b/my-nextjs-app/app/po/purchaseTable.tsx
+index 896af57..a73c6db 100644
+--- a/my-nextjs-app/app/po/purchaseTable.tsx
++++ b/my-nextjs-app/app/po/purchaseTable.tsx
+@@ -1,17 +1,18 @@
+ "use client";
+ 
+-import { useState, useEffect, useMemo } from "react";
++import React, { useState, useEffect, useMemo } from "react";
+ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+ import { Badge } from "@/components/ui/badge";
+ import { Button } from "@/components/ui/button";
+ import { Input } from "@/components/ui/input";
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+-import { PurchaseOrder, POStatus, ColumnDef, Subteam } from "@/app/types/po";
++import { PurchaseOrder, POStatus, ColumnDef, Subteam, FALLBACK_DATE } from "@/app/types/po";
+ import { icColumns } from "./ic/columns";
+ import { evColumns } from "./ev/columns";
+ import { adminColumns } from "./admin/columns";
++import { f1tenthColumns } from "./f1tenth/columns";
+ import AddPurchaseOrderForm from "./AddPurchaseOrder";
+-import { supabase } from "@/lib/supabase";
++import { supabase } from "@/lib/supabaseClient";
+ 
+ const normalizeSubteam = (value: unknown): Subteam | null => {
+   if (!value || typeof value !== "string") return null;
+@@ -25,6 +26,54 @@ const normalizeSubteam = (value: unknown): Subteam | null => {
+   return null;
+ };
+ 
++// --- Null handling for purchase_orders rows -------------------------------
++// Some rows in purchase_orders have null fields. Give them generic placeholders
++// so the table and filters never choke on them.
++const normalizeDate = (value: unknown): string => {
++  if (!value) return FALLBACK_DATE;
++  const str = String(value).trim();
++  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
++  const parsed = new Date(str);
++  return isNaN(parsed.getTime()) ? FALLBACK_DATE : parsed.toISOString().slice(0, 10);
++};
++
++const normalizeAmount = (value: unknown): number => {
++  if (value === null || value === undefined) return 0;
++  const n = Number(String(value).replace(/[^0-9.-]/g, ""));
++  return isNaN(n) ? 0 : n;
++};
++
++const orDefault = (value: unknown, fallback: string): string => {
++  if (value === null || value === undefined) return fallback;
++  const str = String(value).trim();
++  return str === "" ? fallback : str;
++};
++
++// Map a raw purchase_orders row (+ joined purchase_order_subteams) to our UI shape
++const mapRowToPO = (item: any): PurchaseOrder => {
++  // Subteams come from the join table; fall back to the legacy purchase_orders.subteam column
++  const joined: Subteam[] = (item.purchase_order_subteams ?? [])
++    .map((r: any) => normalizeSubteam(r.subteam))
++    .filter((s: Subteam | null): s is Subteam => s !== null);
++  const legacy = normalizeSubteam(item.subteam) ?? normalizeSubteam(item.comp);
++  const subteams = joined.length > 0 ? Array.from(new Set(joined)) : legacy ? [legacy] : [];
++
++  return {
++    id: String(item.poID),
++    poNumber: orDefault(item.purchaseNumber, "N/A"),
++    date: normalizeDate(item.dateRequested),
++    vendor: orDefault(item.vendor, "Unknown Vendor"),
++    description: orDefault(item.description, "No Description"),
++    amount: normalizeAmount(item.amount),
++    status: orDefault(item.status, "Pending") as POStatus,
++    subteams,
++  };
++};
++
++// Amount a given team is responsible for: PO amount split evenly across its subteams
++const shareForTeam = (po: PurchaseOrder, team: Subteam): number =>
++  po.subteams.includes(team) ? po.amount / po.subteams.length : 0;
++
+ const getStatusVariant = (status: POStatus): "default" | "secondary" | "destructive" | "outline" => {
+   const s = (status || "").toLowerCase();
+   if (s.includes("pending") || s.includes("open")) return "outline";
+@@ -40,6 +89,9 @@ const getStatusColor = (status: POStatus): string => {
+   if (s.includes("pending") || s.includes("open")) {
+     return "bg-yellow-100 text-yellow-800 border-yellow-300 hover:bg-yellow-100";
+   }
++  if (s.includes("complet")) {
++    return "bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-100";
++  }
+   if (s.includes("approv") || s.includes("accept")) {
+     return "bg-green-100 text-green-800 border-green-300 hover:bg-green-100";
+   }
+@@ -60,9 +112,16 @@ const renderCellValue = (po: PurchaseOrder, columnKey: keyof PurchaseOrder) => {
+   // if (value === null || value === undefined) return "-"; // Removed this check to allow status logic to run
+ 
+   switch (columnKey) {
+-    case "unitCost":
+-    case "totalCost":
++    case "amount":
+       return formatCurrency(value as number);
++    case "subteams":
++      return (
++        <div className="flex flex-wrap gap-1">
++          {(value as Subteam[]).map((s) => (
++            <Badge key={s} variant="secondary">{s}</Badge>
++          ))}
++        </div>
++      );
+     case "status":
+       // Use the raw value, defaulting to 'Unknown' if truly missing
+       const statusValue = (value as POStatus) || "Unknown";
+@@ -73,7 +132,7 @@ const renderCellValue = (po: PurchaseOrder, columnKey: keyof PurchaseOrder) => {
+       );
+     default:
+       if (value === null || value === undefined) return "-";
+-      return value;
++      return value as React.ReactNode;
+   }
+ };
+ 
+@@ -85,6 +144,8 @@ const getColumnsForTeam = (team: string): ColumnDef[] => {
+       return evColumns;
+     case "Admin":
+       return adminColumns;
++    case "F1Tenth":
++      return f1tenthColumns;
+     default:
+       return icColumns;
+   }
+@@ -101,23 +162,16 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+   const [statusFilter, setStatusFilter] = useState<string>("all");
+   const [dateFromFilter, setDateFromFilter] = useState<string>("");
+   const [dateToFilter, setDateToFilter] = useState<string>("");
+-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+ 
+-  // Fetch data from Supabase
++  // Fetch data from Supabase (purchase_orders + the subteams each PO is split across)
+   const fetchPOs = async () => {
+     setLoading(true);
+     setFetchError(null);
+     try {
+-      const teamFilter = team;
+-      let query = supabase
+-        .from('purchase_orders_v2')
+-        .select('*')
+-        .order('id', { ascending: false });   // poID --> id
+-
+-      // Keep all team views scoped to their own rows (case-insensitive).
+-      query = query.ilike('subteam', teamFilter);
+-
+-      const { data, error } = await query;
++      const { data, error } = await supabase
++        .from("purchase_orders")
++        .select("*, purchase_order_subteams(subteam)")
++        .order("poID", { ascending: false });
+ 
+       if (error) {
+         setFetchError(error.message || "Failed to fetch purchase orders.");
+@@ -127,26 +181,9 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+       }
+ 
+       if (data) {
+-        console.log("Raw Supabase Data:", data); // Debugging log
+-        // Map database columns to our frontend PurchaseOrder interface
+-        const mappedData: PurchaseOrder[] = data.map((item: any) => ({
+-          id: String(item.id ?? item.poID),
+-          poNumber: item.po_number,
+-          date: item.date,
+-          vendor: item.vendor,
+-          description: item.description,
+-          category: item.category,
+-          quantity: item.quantity ?? 1,
+-          unitCost: Number(item.unit_cost ?? item.amount ?? 0),
+-          totalCost:
+-            (Number(item.quantity ?? 1) * Number(item.unit_cost ?? item.amount ?? 0)),
+-          requestedBy: item.requested_by,
+-          status: (item.status || "pending") as POStatus,
+-          subteam: normalizeSubteam(item.subteam) || team,
+-          notes: item.notes ?? "",
+-          expectedDelivery: item.expected_delivery ?? undefined,
+-        }));
+-        setPoList(mappedData.filter((po) => po.subteam === team));
++        // A PO shows up in every subteam it's split across
++        const mapped = data.map(mapRowToPO);
++        setPoList(mapped.filter((po) => po.subteams.includes(team)));
+       }
+     } catch (err) {
+       setFetchError("Unexpected error while loading purchase orders.");
+@@ -162,13 +199,14 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+     fetchPOs();
+   }, [team]);
+ 
+-  // Get unique vendors and categories for filter dropdowns
++  // Get unique vendors for filter dropdowns
+   const uniqueVendors = useMemo(() => {
+     return Array.from(new Set(poList.map(po => po.vendor))).sort();
+   }, [poList]);
+ 
+-  const uniqueCategories = useMemo(() => {
+-    return Array.from(new Set(poList.map(po => po.category))).sort();
++  // Statuses actually present in the data (DB values aren't limited to pending/approved/rejected)
++  const uniqueStatuses = useMemo(() => {
++    return Array.from(new Set(poList.map(po => po.status.toLowerCase()))).sort();
+   }, [poList]);
+ 
+   // Apply filters
+@@ -180,12 +218,7 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+       }
+ 
+       // Status filter
+-      if (statusFilter !== "all" && po.status !== statusFilter) {
+-        return false;
+-      }
+-
+-      // Category filter
+-      if (categoryFilter !== "all" && po.category !== categoryFilter) {
++      if (statusFilter !== "all" && po.status.toLowerCase() !== statusFilter) {
+         return false;
+       }
+ 
+@@ -201,39 +234,30 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+ 
+       return true;
+     });
+-  }, [poList, vendorFilter, statusFilter, categoryFilter, dateFromFilter, dateToFilter]);
++  }, [poList, vendorFilter, statusFilter, dateFromFilter, dateToFilter]);
+ 
+   const columns = getColumnsForTeam(team);
+-  const totalSpend = filteredPOs.reduce((sum, po) => sum + po.totalCost, 0);
++  const totalSpend = filteredPOs.reduce((sum, po) => sum + shareForTeam(po, team), 0);
+ 
+   const handleAddPO = async (newPO: PurchaseOrder) => {
+     try {
+-      // Map domain object back to snake_case DB columns for insertion
+-      const { error } = await supabase
+-        .from('purchase_orders_v2')
+-        .insert({
+-          po_number: newPO.poNumber,
+-          date: newPO.date,
+-          vendor: newPO.vendor,
+-          description: newPO.description,
+-          category: newPO.category,
+-          quantity: newPO.quantity,
+-          unit_cost: newPO.unitCost,
+-          // total_cost is generated but we can pass it if we want to override or if DB expects it. It's stored/generated.
+-          requested_by: newPO.requestedBy,
+-          status: newPO.status,
+-          subteam: newPO.subteam,
+-          notes: newPO.notes, 
+-          expected_delivery: newPO.expectedDelivery
+-        });
++      // One atomic DB call: inserts the PO and one purchase_order_subteams row per subteam
++      // (see add_purchase_order() in supabase_migration_po_subteams.sql)
++      const { error } = await supabase.rpc("add_purchase_order", {
++        p_purchase_number: newPO.poNumber,
++        p_date_requested: newPO.date,
++        p_vendor: newPO.vendor,
++        p_description: newPO.description,
++        p_amount: newPO.amount,
++        p_subteams: newPO.subteams,
++      });
+ 
+       if (error) {
+         console.error("Error adding PO:", error);
+         alert("Failed to add PO: " + error.message);
+         return;
+       }
+-      
+-      // Refresh list
++
+       setShowForm(false);
+       fetchPOs();
+     } catch (err) {
+@@ -244,7 +268,6 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+   const handleClearFilters = () => {
+     setVendorFilter("");
+     setStatusFilter("all");
+-    setCategoryFilter("all");
+     setDateFromFilter("");
+     setDateToFilter("");
+   };
+@@ -252,7 +275,6 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+   const activeFilterCount = [
+     vendorFilter,
+     statusFilter !== "all",
+-    categoryFilter !== "all",
+     dateFromFilter,
+     dateToFilter
+   ].filter(Boolean).length;
+@@ -267,6 +289,7 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+           </p>
+           <p className="text-xs text-muted-foreground mt-1">
+             Total Spend: <strong className="text-foreground">{formatCurrency(totalSpend)}</strong>
++            <span className="ml-1">(POs split across subteams count proportionally)</span>
+           </p>
+         </div>
+         <Button onClick={() => setShowForm(!showForm)}>{showForm ? "Cancel" : "Add Purchase Order"}</Button>
+@@ -291,7 +314,7 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+           )}
+         </div>
+ 
+-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
++        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+           {/* Vendor Search */}
+           <div className="space-y-2">
+             <label className="text-xs font-medium text-muted-foreground">Vendor</label>
+@@ -312,25 +335,9 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
+               </SelectTrigger>
+               <SelectContent>
+                 <SelectItem value="all">All Statuses</SelectItem>
+-                <SelectItem value="pending">Pending</SelectItem>
+-                <SelectItem value="approved">Approved</SelectItem>
+-                <SelectItem value="rejected">Rejected</SelectItem>
+-              </SelectContent>
+-            </Select>
+-          </div>
+-
+-          {/* Category Filter */}
+-          <div className="space-y-2">
+-            <label className="text-xs font-medium text-muted-foreground">Category</label>
+-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+-              <SelectTrigger className="h-9">
+-                <SelectValue />
+-              </SelectTrigger>
+-              <SelectContent>
+-                <SelectItem value="all">All Categories</SelectItem>
+-                {uniqueCategories.map((category) => (
+-                  <SelectItem key={category} value={category}>
+-                    {category}
++                {uniqueStatuses.map((status) => (
++                  <SelectItem key={status} value={status}>
++                    {status.charAt(0).toUpperCase() + status.slice(1)}
+                   </SelectItem>
+                 ))}
+               </SelectContent>
+diff --git a/my-nextjs-app/app/po/sharedColumns.tsx b/my-nextjs-app/app/po/sharedColumns.tsx
+index 8128ba6..3ba66e5 100644
+--- a/my-nextjs-app/app/po/sharedColumns.tsx
++++ b/my-nextjs-app/app/po/sharedColumns.tsx
+@@ -5,10 +5,7 @@ export const baseColumns: ColumnDef[] = [
+   { key: 'date', label: 'Date', width: 'w-28' },
+   { key: 'vendor', label: 'Vendor', width: 'w-40' },
+   { key: 'description', label: 'Description', width: 'w-64' },
+-  { key: 'category', label: 'Category', width: 'w-32' },
+-  { key: 'quantity', label: 'Qty', width: 'w-20' },
+-  { key: 'unitCost', label: 'Unit Cost', width: 'w-28' },
+-  { key: 'totalCost', label: 'Total', width: 'w-32' },
+-  { key: 'requestedBy', label: 'Requested By', width: 'w-36' },
++  { key: 'amount', label: 'Amount', width: 'w-28' },
++  { key: 'subteams', label: 'Subteams', width: 'w-40' },
+   { key: 'status', label: 'Status', width: 'w-28' },
+ ];
+diff --git a/my-nextjs-app/app/types/po.ts b/my-nextjs-app/app/types/po.ts
+index 6f0bb4c..f54630d 100644
+--- a/my-nextjs-app/app/types/po.ts
++++ b/my-nextjs-app/app/types/po.ts
+@@ -1,31 +1,41 @@
+ // types/po.ts
+ 
+-// Status options for a purchase order (relaxed to string to support dynamic DB values)
+-export type POStatus = | "pending" | "approved" | "rejected";
++// Matches the status_type enum in Supabase (Pending, Approved, Rejected, Completed).
++export type POStatus = "Pending" | "Approved" | "Rejected" | "Completed" | (string & {});
+ 
+ // Team/subteam options
+-export type Subteam = 'EV' | 'IC' | 'Admin' | 'F1Tenth';
++export type Subteam = "EV" | "IC" | "Admin" | "F1Tenth";
+ 
+-// Main Purchase Order interface - defines the shape of a PO object
++export const SUBTEAMS: Subteam[] = ["IC", "EV", "Admin", "F1Tenth"];
++
++// Placeholder used when a purchase_orders row has a null/unparseable date
++export const FALLBACK_DATE = "2000-01-01";
++
++// Purchase Order as shown in the UI (mapped from the purchase_orders table)
++//
++//   DB column          -> field
++//   poID               -> id
++//   purchaseNumber     -> poNumber
++//   dateRequested      -> date
++//   vendor             -> vendor
++//   description        -> description
++//   amount             -> amount
++//   status             -> status
++//   purchase_order_subteams.subteam (many rows per PO) -> subteams
+ export interface PurchaseOrder {
+   id: string;
+-  poNumber: string;              // e.g., "PO-2024-001"
+-  date: string;                  // Date PO was created
+-  vendor: string;                // Supplier/vendor name
+-  description: string;           // What's being purchased
+-  category: string;              // e.g., "Powertrain", "Chassis", "Marketing"
+-  quantity: number;              // Number of items
+-  unitCost: number;              // Cost per unit
+-  requestedBy: string;           // Team member who requested it
+-  status: POStatus;              // Current status of the PO
+-  subteam: Subteam;             // Which team this belongs to
+-  notes?: string;                // Optional notes (mainly for Admin)
+-  expectedDelivery?: string;     // Optional delivery date (mainly for EV)
++  poNumber: string;
++  date: string;          // YYYY-MM-DD
++  vendor: string;
++  description: string;
++  amount: number;        // full PO amount (not split)
++  status: POStatus;
++  subteams: Subteam[];   // one or more subteams the PO is split across
+ }
+ 
+ // Column definition interface - used by columns.ts files
+ export interface ColumnDef {
+-  key: keyof PurchaseOrder;      // Must be a valid key from PurchaseOrder
+-  label: string;                 // Display name for the column header
+-  width?: string;                // Optional Tailwind width class
++  key: keyof PurchaseOrder;
++  label: string;
++  width?: string;
+ }
+diff --git a/my-nextjs-app/lib/poSampleData.ts b/my-nextjs-app/lib/poSampleData.ts
+deleted file mode 100644
+index f6946fd..0000000
+--- a/my-nextjs-app/lib/poSampleData.ts
++++ /dev/null
+@@ -1,447 +0,0 @@
+-// lib/poSampleData.ts
+-
+-import { PurchaseOrder } from "@/app/types/po";
+-
+-export const samplePOs: PurchaseOrder[] = [
+-  // EV Team Orders
+-  {
+-    id: "1",
+-    poNumber: "PO-2025-001",
+-    date: "2025-01-10",
+-    vendor: "Spark Motors",
+-    description: "Electric motor assembly components",
+-    category: "Powertrain",
+-    quantity: 5,
+-    unitCost: 1200,
+-    requestedBy: "Alex Kim",
+-    status: "pending",
+-    subteam: "EV",
+-    expectedDelivery: "2025-02-05"
+-  },
+-  {
+-    id: "3",
+-    poNumber: "PO-2025-003",
+-    date: "2025-01-15",
+-    vendor: "Volt Systems",
+-    description: "High-voltage battery packs",
+-    category: "Powertrain",
+-    quantity: 2,
+-    unitCost: 4800,
+-    requestedBy: "Ryan Patel",
+-    status: "approved",
+-    subteam: "EV",
+-    expectedDelivery: "2025-03-01"
+-  },
+-  {
+-    id: "7",
+-    poNumber: "PO-2025-007",
+-    date: "2025-02-01",
+-    vendor: "TechPower Solutions",
+-    description: "Battery management system (BMS)",
+-    category: "Electronics",
+-    quantity: 3,
+-    unitCost: 850,
+-    requestedBy: "Alex Kim",
+-    status: "approved",
+-    subteam: "EV",
+-    expectedDelivery: "2025-02-25"
+-  },
+-  {
+-    id: "10",
+-    poNumber: "PO-2025-010",
+-    date: "2025-02-08",
+-    vendor: "Volt Systems",
+-    description: "Charging port assemblies",
+-    category: "Electronics",
+-    quantity: 4,
+-    unitCost: 320,
+-    requestedBy: "Ryan Patel",
+-    status: "pending",
+-    subteam: "EV",
+-    expectedDelivery: "2025-03-10"
+-  },
+-  {
+-    id: "13",
+-    poNumber: "PO-2025-013",
+-    date: "2025-02-15",
+-    vendor: "Spark Motors",
+-    description: "Motor controller units",
+-    category: "Electronics",
+-    quantity: 2,
+-    unitCost: 1500,
+-    requestedBy: "Alex Kim",
+-    status: "approved",
+-    subteam: "EV",
+-    expectedDelivery: "2025-03-15"
+-  },
+-  {
+-    id: "16",
+-    poNumber: "PO-2025-016",
+-    date: "2025-02-22",
+-    vendor: "WireTech Pro",
+-    description: "High-voltage wiring harness",
+-    category: "Electronics",
+-    quantity: 1,
+-    unitCost: 680,
+-    requestedBy: "Ryan Patel",
+-    status: "pending",
+-    subteam: "EV",
+-    expectedDelivery: "2025-03-20"
+-  },
+-  {
+-    id: "19",
+-    poNumber: "PO-2025-019",
+-    date: "2025-03-01",
+-    vendor: "TechPower Solutions",
+-    description: "Battery thermal management sensors",
+-    category: "Electronics",
+-    quantity: 12,
+-    unitCost: 45,
+-    requestedBy: "Alex Kim",
+-    status: "approved",
+-    subteam: "EV",
+-    expectedDelivery: "2025-03-25"
+-  },
+-  {
+-    id: "22",
+-    poNumber: "PO-2025-022",
+-    date: "2025-03-08",
+-    vendor: "Volt Systems",
+-    description: "Electric drivetrain components",
+-    category: "Powertrain",
+-    quantity: 6,
+-    unitCost: 920,
+-    requestedBy: "Ryan Patel",
+-    status: "rejected",
+-    subteam: "EV",
+-  },
+-  {
+-    id: "25",
+-    poNumber: "PO-2025-025",
+-    date: "2025-03-15",
+-    vendor: "Spark Motors",
+-    description: "Regenerative braking system",
+-    category: "Powertrain",
+-    quantity: 1,
+-    unitCost: 2100,
+-    requestedBy: "Alex Kim",
+-    status: "pending",
+-    subteam: "EV",
+-    expectedDelivery: "2025-04-10"
+-  },
+-  {
+-    id: "28",
+-    poNumber: "PO-2025-028",
+-    date: "2025-03-22",
+-    vendor: "TechPower Solutions",
+-    description: "Power inverter modules",
+-    category: "Electronics",
+-    quantity: 2,
+-    unitCost: 1350,
+-    requestedBy: "Ryan Patel",
+-    status: "approved",
+-    subteam: "EV",
+-    expectedDelivery: "2025-04-15"
+-  },
+-
+-  // IC Team Orders
+-  {
+-    id: "2",
+-    poNumber: "PO-2025-002",
+-    date: "2025-01-12",
+-    vendor: "FuelTech Supply",
+-    description: "Combustion engine mounts",
+-    category: "Chassis",
+-    quantity: 10,
+-    unitCost: 350,
+-    requestedBy: "Maria Lopez",
+-    status: "pending",
+-    subteam: "IC",
+-    expectedDelivery: "2025-02-20"
+-  },
+-  {
+-    id: "4",
+-    poNumber: "PO-2025-004",
+-    date: "2025-01-18",
+-    vendor: "Precision Metals",
+-    description: "Frame reinforcement bars",
+-    category: "Chassis",
+-    quantity: 15,
+-    unitCost: 150,
+-    requestedBy: "Daniel Park",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "6",
+-    poNumber: "PO-2025-006",
+-    date: "2025-01-25",
+-    vendor: "AutoParts Central",
+-    description: "Brake calipers and rotors",
+-    category: "Chassis",
+-    quantity: 8,
+-    unitCost: 220,
+-    requestedBy: "Noah Garcia",
+-    status: "rejected",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "8",
+-    poNumber: "PO-2025-008",
+-    date: "2025-02-03",
+-    vendor: "PerformanceMax",
+-    description: "Turbocharger assembly",
+-    category: "Engine",
+-    quantity: 1,
+-    unitCost: 3200,
+-    requestedBy: "Maria Lopez",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "11",
+-    poNumber: "PO-2025-011",
+-    date: "2025-02-10",
+-    vendor: "FuelTech Supply",
+-    description: "High-performance fuel injectors",
+-    category: "Engine",
+-    quantity: 8,
+-    unitCost: 175,
+-    requestedBy: "Daniel Park",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "14",
+-    poNumber: "PO-2025-014",
+-    date: "2025-02-17",
+-    vendor: "AutoParts Central",
+-    description: "Suspension components kit",
+-    category: "Chassis",
+-    quantity: 1,
+-    unitCost: 2450,
+-    requestedBy: "Noah Garcia",
+-    status: "pending",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "17",
+-    poNumber: "PO-2025-017",
+-    date: "2025-02-24",
+-    vendor: "Precision Metals",
+-    description: "Exhaust system headers",
+-    category: "Engine",
+-    quantity: 2,
+-    unitCost: 680,
+-    requestedBy: "Maria Lopez",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "20",
+-    poNumber: "PO-2025-020",
+-    date: "2025-03-03",
+-    vendor: "PerformanceMax",
+-    description: "Engine cooling radiator",
+-    category: "Engine",
+-    quantity: 1,
+-    unitCost: 540,
+-    requestedBy: "Daniel Park",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "23",
+-    poNumber: "PO-2025-023",
+-    date: "2025-03-10",
+-    vendor: "FuelTech Supply",
+-    description: "Performance air intake system",
+-    category: "Engine",
+-    quantity: 1,
+-    unitCost: 890,
+-    requestedBy: "Maria Lopez",
+-    status: "pending",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "26",
+-    poNumber: "PO-2025-026",
+-    date: "2025-03-17",
+-    vendor: "AutoParts Central",
+-    description: "Racing brake pads set",
+-    category: "Chassis",
+-    quantity: 4,
+-    unitCost: 165,
+-    requestedBy: "Noah Garcia",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "29",
+-    poNumber: "PO-2025-029",
+-    date: "2025-03-24",
+-    vendor: "Precision Metals",
+-    description: "Roll cage tubing",
+-    category: "Chassis",
+-    quantity: 20,
+-    unitCost: 85,
+-    requestedBy: "Daniel Park",
+-    status: "pending",
+-    subteam: "IC",
+-  },
+-  {
+-    id: "31",
+-    poNumber: "PO-2025-031",
+-    date: "2025-03-28",
+-    vendor: "PerformanceMax",
+-    description: "High-flow fuel pump",
+-    category: "Engine",
+-    quantity: 1,
+-    unitCost: 425,
+-    requestedBy: "Maria Lopez",
+-    status: "approved",
+-    subteam: "IC",
+-  },
+-
+-  // Admin Team Orders
+-  {
+-    id: "5",
+-    poNumber: "PO-2025-005",
+-    date: "2025-01-22",
+-    vendor: "Office Depot",
+-    description: "Marketing banners and printing materials",
+-    category: "Marketing",
+-    quantity: 25,
+-    unitCost: 40,
+-    requestedBy: "Emma Johnson",
+-    status: "approved",
+-    subteam: "Admin",
+-    notes: "Needed for recruitment fair"
+-  },
+-  {
+-    id: "9",
+-    poNumber: "PO-2025-009",
+-    date: "2025-02-05",
+-    vendor: "Catering Plus",
+-    description: "Team meeting catering services",
+-    category: "Events",
+-    quantity: 1,
+-    unitCost: 320,
+-    requestedBy: "Sophia Chen",
+-    status: "approved",
+-    subteam: "Admin",
+-    notes: "Monthly all-hands meeting"
+-  },
+-  {
+-    id: "12",
+-    poNumber: "PO-2025-012",
+-    date: "2025-02-12",
+-    vendor: "PrintPro Graphics",
+-    description: "Team t-shirts and merchandise",
+-    category: "Marketing",
+-    quantity: 50,
+-    unitCost: 22,
+-    requestedBy: "Emma Johnson",
+-    status: "pending",
+-    subteam: "Admin",
+-    notes: "Competition uniforms"
+-  },
+-  {
+-    id: "15",
+-    poNumber: "PO-2025-015",
+-    date: "2025-02-19",
+-    vendor: "Office Depot",
+-    description: "Office supplies and stationery",
+-    category: "Office",
+-    quantity: 1,
+-    unitCost: 245,
+-    requestedBy: "Sophia Chen",
+-    status: "approved",
+-    subteam: "Admin",
+-    notes: "Quarterly supply restock"
+-  },
+-  {
+-    id: "18",
+-    poNumber: "PO-2025-018",
+-    date: "2025-02-26",
+-    vendor: "TravelSmart",
+-    description: "Competition travel accommodations",
+-    category: "Travel",
+-    quantity: 15,
+-    unitCost: 180,
+-    requestedBy: "Emma Johnson",
+-    status: "approved",
+-    subteam: "Admin",
+-    notes: "Hotel rooms for regional competition"
+-  },
+-  {
+-    id: "21",
+-    poNumber: "PO-2025-021",
+-    date: "2025-03-05",
+-    vendor: "Catering Plus",
+-    description: "Sponsor dinner event catering",
+-    category: "Events",
+-    quantity: 1,
+-    unitCost: 850,
+-    requestedBy: "Sophia Chen",
+-    status: "pending",
+-    subteam: "Admin",
+-    notes: "Annual sponsor appreciation"
+-  },
+-  {
+-    id: "24",
+-    poNumber: "PO-2025-024",
+-    date: "2025-03-12",
+-    vendor: "PrintPro Graphics",
+-    description: "Sponsorship display banners",
+-    category: "Marketing",
+-    quantity: 6,
+-    unitCost: 95,
+-    requestedBy: "Emma Johnson",
+-    status: "approved",
+-    subteam: "Admin",
+-    notes: "For pit area display"
+-  },
+-  {
+-    id: "27",
+-    poNumber: "PO-2025-027",
+-    date: "2025-03-19",
+-    vendor: "Office Depot",
+-    description: "Laptop and computer accessories",
+-    category: "Office",
+-    quantity: 3,
+-    unitCost: 420,
+-    requestedBy: "Sophia Chen",
+-    status: "rejected",
+-    subteam: "Admin",
+-    notes: "Budget exceeded this quarter"
+-  },
+-  {
+-    id: "30",
+-    poNumber: "PO-2025-030",
+-    date: "2025-03-26",
+-    vendor: "TravelSmart",
+-    description: "National competition flight tickets",
+-    category: "Travel",
+-    quantity: 20,
+-    unitCost: 340,
+-    requestedBy: "Emma Johnson",
+-    status: "pending",
+-    subteam: "Admin",
+-    notes: "Book 2 months in advance"
+-  },
+-  {
+-    id: "32",
+-    poNumber: "PO-2025-032",
+-    date: "2025-03-30",
+-    vendor: "PrintPro Graphics",
+-    description: "Recruitment posters and flyers",
+-    category: "Marketing",
+-    quantity: 200,
+-    unitCost: 3.50,
+-    requestedBy: "Sophia Chen",
+-    status: "approved",
+-    subteam: "Admin",
+-    notes: "Spring semester recruitment"
+-  },
+-];
+\ No newline at end of file
+diff --git a/my-nextjs-app/supabase_migration_po_subteams.sql b/my-nextjs-app/supabase_migration_po_subteams.sql
+new file mode 100644
+index 0000000..2fdf5bc
+--- /dev/null
++++ b/my-nextjs-app/supabase_migration_po_subteams.sql
+@@ -0,0 +1,100 @@
++-- Run in the Supabase SQL editor (safe to re-run).
++-- Lets one purchase order be split across multiple subteams.
++-- The app reads/writes the ORIGINAL purchase_orders table (purchase_orders_v2 is no longer used).
++
++-- 0. Make sure "poID" auto-generates. (Your schema showed no default; skip if it's already an identity.)
++do $$
++begin
++  if exists (
++    select 1 from information_schema.columns
++    where table_schema = 'public' and table_name = 'purchase_orders'
++      and column_name = 'poID' and column_default is null and is_identity = 'NO'
++  ) then
++    create sequence if not exists public.purchase_orders_poid_seq owned by public.purchase_orders."poID";
++    perform setval('public.purchase_orders_poid_seq',
++                   coalesce((select max("poID") from public.purchase_orders), 0) + 1, false);
++    alter table public.purchase_orders
++      alter column "poID" set default nextval('public.purchase_orders_poid_seq');
++  end if;
++end $$;
++
++-- 1. Join table: one row per (PO, subteam)
++create table if not exists public.purchase_order_subteams (
++  id integer generated always as identity primary key,
++  po_id integer not null references public.purchase_orders ("poID") on delete cascade,
++  subteam text not null check (subteam in ('EV', 'IC', 'Admin', 'F1Tenth')),
++  created_at timestamptz not null default now(),
++  unique (po_id, subteam)
++);
++
++create index if not exists purchase_order_subteams_subteam_idx
++  on public.purchase_order_subteams (subteam);
++
++-- 2. Backfill from the existing single purchase_orders.subteam column (case-insensitive)
++insert into public.purchase_order_subteams (po_id, subteam)
++select
++  "poID",
++  case lower(trim(subteam))
++    when 'ev' then 'EV'
++    when 'ic' then 'IC'
++    when 'admin' then 'Admin'
++    when 'f1tenth' then 'F1Tenth'
++    when 'f1 tenth' then 'F1Tenth'
++  end
++from public.purchase_orders
++where lower(trim(subteam)) in ('ev', 'ic', 'admin', 'f1tenth', 'f1 tenth')
++on conflict (po_id, subteam) do nothing;
++
++-- 3. RLS (same open anon policies the PO table uses; tighten before production)
++alter table public.purchase_order_subteams enable row level security;
++
++drop policy if exists "Allow public read access" on public.purchase_order_subteams;
++create policy "Allow public read access"
++  on public.purchase_order_subteams for select to anon using (true);
++
++drop policy if exists "Allow public insert access" on public.purchase_order_subteams;
++create policy "Allow public insert access"
++  on public.purchase_order_subteams for insert to anon with check (true);
++
++-- 4. Atomic insert used by the Add PO form: PO row + one row per subteam, all-or-nothing.
++--    purchase_orders.subteam (NOT NULL) is kept in sync with the first subteam picked.
++--    New POs start with status 'Pending'.
++create or replace function public.add_purchase_order(
++  p_purchase_number text,
++  p_date_requested date,
++  p_vendor text,
++  p_description text,
++  p_amount numeric,
++  p_subteams text[]
++) returns integer
++language plpgsql
++as $$
++declare
++  new_id integer;
++  s text;
++begin
++  if p_subteams is null or array_length(p_subteams, 1) is null then
++    raise exception 'At least one subteam is required';
++  end if;
++
++  insert into public.purchase_orders
++    ("purchaseNumber", "dateRequested", vendor, description, amount, subteam, status)
++  values
++    (p_purchase_number, p_date_requested, p_vendor, p_description, p_amount, p_subteams[1], 'Pending')
++  returning "poID" into new_id;
++
++  foreach s in array p_subteams loop
++    insert into public.purchase_order_subteams (po_id, subteam)
++    values (new_id, s)
++    on conflict (po_id, subteam) do nothing;
++  end loop;
++
++  return new_id;
++end;
++$$;
++
++grant execute on function public.add_purchase_order(text, date, text, text, numeric, text[]) to anon;
++
++-- 5. Check: POs with no subteam row (the app falls back to purchase_orders.subteam for these)
++-- select "poID", subteam from public.purchase_orders po
++-- where not exists (select 1 from public.purchase_order_subteams s where s.po_id = po."poID");

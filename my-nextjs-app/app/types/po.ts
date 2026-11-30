@@ -1,31 +1,41 @@
 // types/po.ts
 
-// Status options for a purchase order (relaxed to string to support dynamic DB values)
-export type POStatus = | "pending" | "approved" | "rejected";
+// Matches the status_type enum in Supabase (Pending, Approved, Rejected, Completed).
+export type POStatus = "Pending" | "Approved" | "Rejected" | "Completed" | (string & {});
 
 // Team/subteam options
-export type Subteam = 'EV' | 'IC' | 'Admin' | 'F1Tenth';
+export type Subteam = "EV" | "IC" | "Admin" | "F1Tenth";
 
-// Main Purchase Order interface - defines the shape of a PO object
+export const SUBTEAMS: Subteam[] = ["IC", "EV", "Admin", "F1Tenth"];
+
+// Placeholder used when a purchase_orders row has a null/unparseable date
+export const FALLBACK_DATE = "2000-01-01";
+
+// Purchase Order as shown in the UI (mapped from the purchase_orders table)
+//
+//   DB column          -> field
+//   poID               -> id
+//   purchaseNumber     -> poNumber
+//   dateRequested      -> date
+//   vendor             -> vendor
+//   description        -> description
+//   amount             -> amount
+//   status             -> status
+//   purchase_order_subteams.subteam (many rows per PO) -> subteams
 export interface PurchaseOrder {
   id: string;
-  poNumber: string;              // e.g., "PO-2024-001"
-  date: string;                  // Date PO was created
-  vendor: string;                // Supplier/vendor name
-  description: string;           // What's being purchased
-  category: string;              // e.g., "Powertrain", "Chassis", "Marketing"
-  quantity: number;              // Number of items
-  unitCost: number;              // Cost per unit
-  requestedBy: string;           // Team member who requested it
-  status: POStatus;              // Current status of the PO
-  subteam: Subteam;             // Which team this belongs to
-  notes?: string;                // Optional notes (mainly for Admin)
-  expectedDelivery?: string;     // Optional delivery date (mainly for EV)
+  poNumber: string;
+  date: string;          // YYYY-MM-DD
+  vendor: string;
+  description: string;
+  amount: number;        // full PO amount (not split)
+  status: POStatus;
+  subteams: Subteam[];   // one or more subteams the PO is split across
 }
 
 // Column definition interface - used by columns.ts files
 export interface ColumnDef {
-  key: keyof PurchaseOrder;      // Must be a valid key from PurchaseOrder
-  label: string;                 // Display name for the column header
-  width?: string;                // Optional Tailwind width class
+  key: keyof PurchaseOrder;
+  label: string;
+  width?: string;
 }
