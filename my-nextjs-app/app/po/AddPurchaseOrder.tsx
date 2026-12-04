@@ -4,10 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 
-import { PurchaseOrder, Subteam } from "@/app/types/po";
+import { PurchaseOrder, Subteam, SUBTEAMS } from "@/app/types/po";
 
 interface AddPurchaseOrderFormProps {
+  /** Subteam currently being viewed - pre-selected in the form */
   subteam: Subteam;
   onAdd: (po: PurchaseOrder) => void;
   onCancel: () => void;
@@ -19,14 +21,10 @@ function createEmptyPO(subteam: Subteam): PurchaseOrder {
     poNumber: "",
     date: "",
     vendor: "",
-    category: "",
-    requestedBy: "",
-    subteam,
     description: "",
-    unitCost: 0,
-    quantity: 0,
-    totalCost: 0,
-    status: "pending",
+    amount: 0,
+    status: "Pending",
+    subteams: [subteam],
   };
 }
 
@@ -34,29 +32,31 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
   const [newPO, setNewPO] = useState<PurchaseOrder>(createEmptyPO(subteam));
 
   const handleInputChange = (field: keyof PurchaseOrder, value: string | number) => {
-    const updated = { ...newPO, [field]: value };
-
-    if (field === "unitCost" || field === "quantity") {
-      const unitCost = field === "unitCost" ? Number(value) : Number(newPO.unitCost);
-      const quantity = field === "quantity" ? Number(value) : Number(newPO.quantity);
-      updated.totalCost = unitCost * quantity;
-    }
-
-    setNewPO(updated);
+    setNewPO({ ...newPO, [field]: value });
   };
+
+  // Subteam select: each pick is added as a chip, so a PO can be split across several
+  const addSubteam = (value: string) => {
+    if (!value || newPO.subteams.includes(value as Subteam)) return;
+    setNewPO({ ...newPO, subteams: [...newPO.subteams, value as Subteam] });
+  };
+
+  const removeSubteam = (value: Subteam) => {
+    setNewPO({ ...newPO, subteams: newPO.subteams.filter((s) => s !== value) });
+  };
+
+  const remainingSubteams = SUBTEAMS.filter((s) => !newPO.subteams.includes(s));
 
   const handleSubmit = () => {
     if (
       !newPO.poNumber ||
       !newPO.date ||
       !newPO.vendor ||
-      !newPO.category ||
-      !newPO.requestedBy ||
       !newPO.description ||
-      newPO.unitCost <= 0 ||
-      newPO.quantity <= 0
+      newPO.amount <= 0 ||
+      newPO.subteams.length === 0
     ) {
-      alert("Please fill all fields with valid values.");
+      alert("Please fill all fields with valid values (and pick at least one subteam).");
       return;
     }
     onAdd(newPO);
@@ -66,10 +66,8 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
   return (
     <div className="border rounded-lg p-6 bg-card space-y-6">
       <h2 className="text-lg font-semibold">Add New Purchase Order</h2>
-      
-      <div className="grid grid-cols-2 gap-4">
-        {/* ID input removed as it's auto-generated */}
 
+      <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="po-number">PO Number</Label>
           <Input
@@ -81,7 +79,7 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="date">Date</Label>
+          <Label htmlFor="date">Date Requested</Label>
           <Input
             id="date"
             type="date"
@@ -100,26 +98,6 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
           />
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="category">Category</Label>
-          <Input
-            id="category"
-            placeholder="Enter Category"
-            value={newPO.category}
-            onChange={(e) => handleInputChange("category", e.target.value)}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="requested-by">Requested By</Label>
-          <Input
-            id="requested-by"
-            placeholder="Enter Name"
-            value={newPO.requestedBy}
-            onChange={(e) => handleInputChange("requestedBy", e.target.value)}
-          />
-        </div>
-
         <div className="col-span-2 space-y-2">
           <Label htmlFor="description">Description</Label>
           <Input
@@ -131,48 +109,62 @@ export default function AddPurchaseOrderForm({ subteam, onAdd, onCancel }: AddPu
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="unit-cost">Unit Cost</Label>
+          <Label htmlFor="amount">Amount</Label>
           <Input
-            id="unit-cost"
+            id="amount"
             type="number"
             step="0.01"
             min="0"
             placeholder="0.00"
-            value={newPO.unitCost || ""}
-            onChange={(e) => handleInputChange("unitCost", parseFloat(e.target.value) || 0)}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="quantity">Quantity</Label>
-          <Input
-            id="quantity"
-            type="number"
-            min="0"
-            placeholder="0"
-            value={newPO.quantity || ""}
-            onChange={(e) => handleInputChange("quantity", parseInt(e.target.value) || 0)}
+            value={newPO.amount || ""}
+            onChange={(e) => handleInputChange("amount", parseFloat(e.target.value) || 0)}
           />
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="status">Status</Label>
-          <Input
-            id="status"
-            value={newPO.status}
-            disabled
-            className="bg-muted"
-          />
+          <Input id="status" value="Pending" disabled className="bg-muted" />
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="total-cost">Total Cost</Label>
-          <Input
-            id="total-cost"
-            value={`$${newPO.totalCost.toFixed(2)}`}
-            disabled
-            className="bg-muted font-semibold"
-          />
+        <div className="col-span-2 space-y-2">
+          <Label htmlFor="subteam">Subteams</Label>
+          <select
+            id="subteam"
+            value=""
+            onChange={(e) => addSubteam(e.target.value)}
+            disabled={remainingSubteams.length === 0}
+            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs disabled:opacity-50"
+          >
+            <option value="">
+              {remainingSubteams.length === 0 ? "All subteams added" : "Add a subteam..."}
+            </option>
+            {remainingSubteams.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {newPO.subteams.map((s) => (
+              <Badge key={s} variant="secondary" className="gap-1">
+                {s}
+                <button
+                  type="button"
+                  aria-label={`Remove ${s}`}
+                  className="ml-1 hover:text-destructive"
+                  onClick={() => removeSubteam(s)}
+                >
+                  ×
+                </button>
+              </Badge>
+            ))}
+          </div>
+          {newPO.subteams.length > 1 && (
+            <p className="text-xs text-muted-foreground">
+              This PO&apos;s amount will be split evenly across {newPO.subteams.length} subteams in spend totals.
+            </p>
+          )}
         </div>
       </div>
 

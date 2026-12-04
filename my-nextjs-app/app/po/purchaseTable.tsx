@@ -1,15 +1,16 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PurchaseOrder, POStatus, ColumnDef, Subteam } from "@/app/types/po";
+import { PurchaseOrder, POStatus, ColumnDef, Subteam, FALLBACK_DATE } from "@/app/types/po";
 import { icColumns } from "./ic/columns";
 import { evColumns } from "./ev/columns";
 import { adminColumns } from "./admin/columns";
+import { f1tenthColumns } from "./f1tenth/columns";
 import AddPurchaseOrderForm from "./AddPurchaseOrder";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -25,6 +26,54 @@ const normalizeSubteam = (value: unknown): Subteam | null => {
   return null;
 };
 
+// --- Null handling for purchase_orders rows -------------------------------
+// Some rows in purchase_orders have null fields. Give them generic placeholders
+// so the table and filters never choke on them.
+const normalizeDate = (value: unknown): string => {
+  if (!value) return FALLBACK_DATE;
+  const str = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const parsed = new Date(str);
+  return isNaN(parsed.getTime()) ? FALLBACK_DATE : parsed.toISOString().slice(0, 10);
+};
+
+const normalizeAmount = (value: unknown): number => {
+  if (value === null || value === undefined) return 0;
+  const n = Number(String(value).replace(/[^0-9.-]/g, ""));
+  return isNaN(n) ? 0 : n;
+};
+
+const orDefault = (value: unknown, fallback: string): string => {
+  if (value === null || value === undefined) return fallback;
+  const str = String(value).trim();
+  return str === "" ? fallback : str;
+};
+
+// Map a raw purchase_orders row (+ joined purchase_order_subteams) to our UI shape
+const mapRowToPO = (item: any): PurchaseOrder => {
+  // Subteams come from the join table; fall back to the legacy purchase_orders.subteam column
+  const joined: Subteam[] = (item.purchase_order_subteams ?? [])
+    .map((r: any) => normalizeSubteam(r.subteam))
+    .filter((s: Subteam | null): s is Subteam => s !== null);
+  const legacy = normalizeSubteam(item.subteam) ?? normalizeSubteam(item.comp);
+  const subteams = joined.length > 0 ? Array.from(new Set(joined)) : legacy ? [legacy] : [];
+
+  return {
+    id: String(item.poID),
+    poNumber: orDefault(item.purchaseNumber, "N/A"),
+    date: normalizeDate(item.dateRequested),
+    vendor: orDefault(item.vendor, "Unknown Vendor"),
+    description: orDefault(item.description, "No Description"),
+    amount: normalizeAmount(item.amount),
+    status: orDefault(item.status, "Pending") as POStatus,
+    subteams,
+  };
+};
+
+// Amount a given team is responsible for: PO amount split evenly across its subteams
+const shareForTeam = (po: PurchaseOrder, team: Subteam): number =>
+  po.subteams.includes(team) ? po.amount / po.subteams.length : 0;
+
 const getStatusVariant = (status: POStatus): "default" | "secondary" | "destructive" | "outline" => {
   const s = (status || "").toLowerCase();
   if (s.includes("pending") || s.includes("open")) return "outline";
@@ -39,6 +88,9 @@ const getStatusColor = (status: POStatus): string => {
   
   if (s.includes("pending") || s.includes("open")) {
     return "bg-yellow-100 text-yellow-800 border-yellow-300 hover:bg-yellow-100";
+  }
+  if (s.includes("complet")) {
+    return "bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-100";
   }
   if (s.includes("approv") || s.includes("accept")) {
     return "bg-green-100 text-green-800 border-green-300 hover:bg-green-100";
@@ -60,9 +112,16 @@ const renderCellValue = (po: PurchaseOrder, columnKey: keyof PurchaseOrder) => {
   // if (value === null || value === undefined) return "-"; // Removed this check to allow status logic to run
 
   switch (columnKey) {
-    case "unitCost":
-    case "totalCost":
+    case "amount":
       return formatCurrency(value as number);
+    case "subteams":
+      return (
+        <div className="flex flex-wrap gap-1">
+          {(value as Subteam[]).map((s) => (
+            <Badge key={s} variant="secondary">{s}</Badge>
+          ))}
+        </div>
+      );
     case "status":
       // Use the raw value, defaulting to 'Unknown' if truly missing
       const statusValue = (value as POStatus) || "Unknown";
@@ -73,7 +132,7 @@ const renderCellValue = (po: PurchaseOrder, columnKey: keyof PurchaseOrder) => {
       );
     default:
       if (value === null || value === undefined) return "-";
-      return value;
+      return value as React.ReactNode;
   }
 };
 
@@ -85,6 +144,8 @@ const getColumnsForTeam = (team: string): ColumnDef[] => {
       return evColumns;
     case "Admin":
       return adminColumns;
+    case "F1Tenth":
+      return f1tenthColumns;
     default:
       return icColumns;
   }
@@ -101,23 +162,16 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [dateFromFilter, setDateFromFilter] = useState<string>("");
   const [dateToFilter, setDateToFilter] = useState<string>("");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
-  // Fetch data from Supabase
+  // Fetch data from Supabase (purchase_orders + the subteams each PO is split across)
   const fetchPOs = async () => {
     setLoading(true);
     setFetchError(null);
     try {
-      const teamFilter = team;
-      let query = supabase
-        .from('purchase_orders_v2')
-        .select('*')
-        .order('id', { ascending: false });   // poID --> id
-
-      // Keep all team views scoped to their own rows (case-insensitive).
-      query = query.ilike('subteam', teamFilter);
-
-      const { data, error } = await query;
+      const { data, error } = await supabase
+        .from("purchase_orders")
+        .select("*, purchase_order_subteams(subteam)")
+        .order("poID", { ascending: false });
 
       if (error) {
         setFetchError(error.message || "Failed to fetch purchase orders.");
@@ -127,26 +181,9 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
       }
 
       if (data) {
-        console.log("Raw Supabase Data:", data); // Debugging log
-        // Map database columns to our frontend PurchaseOrder interface
-        const mappedData: PurchaseOrder[] = data.map((item: any) => ({
-          id: String(item.id ?? item.poID),
-          poNumber: item.po_number,
-          date: item.date,
-          vendor: item.vendor,
-          description: item.description,
-          category: item.category,
-          quantity: item.quantity ?? 1,
-          unitCost: Number(item.unit_cost ?? item.amount ?? 0),
-          totalCost:
-            (Number(item.quantity ?? 1) * Number(item.unit_cost ?? item.amount ?? 0)),
-          requestedBy: item.requested_by,
-          status: (item.status || "pending") as POStatus,
-          subteam: normalizeSubteam(item.subteam) || team,
-          notes: item.notes ?? "",
-          expectedDelivery: item.expected_delivery ?? undefined,
-        }));
-        setPoList(mappedData.filter((po) => po.subteam === team));
+        // A PO shows up in every subteam it's split across
+        const mapped = data.map(mapRowToPO);
+        setPoList(mapped.filter((po) => po.subteams.includes(team)));
       }
     } catch (err) {
       setFetchError("Unexpected error while loading purchase orders.");
@@ -162,13 +199,14 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
     fetchPOs();
   }, [team]);
 
-  // Get unique vendors and categories for filter dropdowns
+  // Get unique vendors for filter dropdowns
   const uniqueVendors = useMemo(() => {
     return Array.from(new Set(poList.map(po => po.vendor))).sort();
   }, [poList]);
 
-  const uniqueCategories = useMemo(() => {
-    return Array.from(new Set(poList.map(po => po.category))).sort();
+  // Statuses actually present in the data (DB values aren't limited to pending/approved/rejected)
+  const uniqueStatuses = useMemo(() => {
+    return Array.from(new Set(poList.map(po => po.status.toLowerCase()))).sort();
   }, [poList]);
 
   // Apply filters
@@ -180,12 +218,7 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
       }
 
       // Status filter
-      if (statusFilter !== "all" && po.status !== statusFilter) {
-        return false;
-      }
-
-      // Category filter
-      if (categoryFilter !== "all" && po.category !== categoryFilter) {
+      if (statusFilter !== "all" && po.status.toLowerCase() !== statusFilter) {
         return false;
       }
 
@@ -201,39 +234,30 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
 
       return true;
     });
-  }, [poList, vendorFilter, statusFilter, categoryFilter, dateFromFilter, dateToFilter]);
+  }, [poList, vendorFilter, statusFilter, dateFromFilter, dateToFilter]);
 
   const columns = getColumnsForTeam(team);
-  const totalSpend = filteredPOs.reduce((sum, po) => sum + po.totalCost, 0);
+  const totalSpend = filteredPOs.reduce((sum, po) => sum + shareForTeam(po, team), 0);
 
   const handleAddPO = async (newPO: PurchaseOrder) => {
     try {
-      // Map domain object back to snake_case DB columns for insertion
-      const { error } = await supabase
-        .from('purchase_orders_v2')
-        .insert({
-          po_number: newPO.poNumber,
-          date: newPO.date,
-          vendor: newPO.vendor,
-          description: newPO.description,
-          category: newPO.category,
-          quantity: newPO.quantity,
-          unit_cost: newPO.unitCost,
-          // total_cost is generated but we can pass it if we want to override or if DB expects it. It's stored/generated.
-          requested_by: newPO.requestedBy,
-          status: newPO.status,
-          subteam: newPO.subteam,
-          notes: newPO.notes, 
-          expected_delivery: newPO.expectedDelivery
-        });
+      // One atomic DB call: inserts the PO and one purchase_order_subteams row per subteam
+      // (see add_purchase_order() in supabase_migration_po_subteams.sql)
+      const { error } = await supabase.rpc("add_purchase_order", {
+        p_purchase_number: newPO.poNumber,
+        p_date_requested: newPO.date,
+        p_vendor: newPO.vendor,
+        p_description: newPO.description,
+        p_amount: newPO.amount,
+        p_subteams: newPO.subteams,
+      });
 
       if (error) {
         console.error("Error adding PO:", error);
         alert("Failed to add PO: " + error.message);
         return;
       }
-      
-      // Refresh list
+
       setShowForm(false);
       fetchPOs();
     } catch (err) {
@@ -244,7 +268,6 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
   const handleClearFilters = () => {
     setVendorFilter("");
     setStatusFilter("all");
-    setCategoryFilter("all");
     setDateFromFilter("");
     setDateToFilter("");
   };
@@ -252,7 +275,6 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
   const activeFilterCount = [
     vendorFilter,
     statusFilter !== "all",
-    categoryFilter !== "all",
     dateFromFilter,
     dateToFilter
   ].filter(Boolean).length;
@@ -267,6 +289,7 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
           </p>
           <p className="text-xs text-muted-foreground mt-1">
             Total Spend: <strong className="text-foreground">{formatCurrency(totalSpend)}</strong>
+            <span className="ml-1">(POs split across subteams count proportionally)</span>
           </p>
         </div>
         <Button onClick={() => setShowForm(!showForm)}>{showForm ? "Cancel" : "Add Purchase Order"}</Button>
@@ -291,7 +314,7 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Vendor Search */}
           <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">Vendor</label>
@@ -312,25 +335,9 @@ export default function PurchaseTable({ team }: { team: Subteam }) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="approved">Approved</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Category Filter */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">Category</label>
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-              <SelectTrigger className="h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Categories</SelectItem>
-                {uniqueCategories.map((category) => (
-                  <SelectItem key={category} value={category}>
-                    {category}
+                {uniqueStatuses.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {status.charAt(0).toUpperCase() + status.slice(1)}
                   </SelectItem>
                 ))}
               </SelectContent>
