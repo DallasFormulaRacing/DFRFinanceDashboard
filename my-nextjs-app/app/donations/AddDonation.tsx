@@ -17,6 +17,7 @@ function createEmptyDonation(): NewDonation {
     donor: "",
     amount: 0,
     time: "",
+    status: "Pending",
     comment: "",
   };
 }
@@ -92,6 +93,20 @@ export default function AddDonationForm({ onAdd, onCancel }: AddDonationFormProp
             value={newDonation.comment}
             onChange={(e) => handleInputChange("comment", e.target.value)}
           />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="status">Status</Label>
+          <select
+            id="status"
+            value={newDonation.status}
+            onChange={(e) => handleInputChange("status", e.target.value)}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="Pending">Pending</option>
+            <option value="Completed">Completed</option>
+            <option value="Completed">Rejected</option>
+          </select>
         </div>
       </div>
 
