@@ -6,6 +6,28 @@ import { Button } from "@/components/ui/button";
 import { addDonation, getDonationsByMonth, parseDonationDate } from "@/lib/donationsAPI";
 import { Donation, DonationSummaryData, NewDonation } from "@/app/types/donations";
 import AddDonationForm from "./AddDonation";
+import { getDonationsByMonth } from "@/lib/donationsAPI";
+import { Donation, DonationSummaryData } from "@/app/types/donations";
+import { Badge } from "@/components/ui/badge";
+
+const getStatusColor = (status: string): string => {
+  if (status === "Pending") {
+    return "bg-yellow-100 text-yellow-800 border-yellow-300 hover:bg-yellow-100";
+  }
+  if (status === "Approved" || status === "Completed") {
+    return "bg-green-100 text-green-800 border-green-300 hover:bg-green-100";
+  }
+  if (status === "Rejected") {
+    return "bg-red-100 text-red-800 border-red-300 hover:bg-red-100";
+  }
+
+  return "";
+};
+
+const formatDonationDate = (time: string): string => {
+  const [year, month, day] = time.slice(0, 10).split("-");
+  return `${month}/${day}/${year}`;
+};
 
 // Reusable summary component
 const DonationSummary = ({ totalDonations, totalSpent }: DonationSummaryData) => (
@@ -50,6 +72,7 @@ const DonationTable = ({ data }: { data: Donation[] }) => (
           <th className="py-3 px-4">Donor</th>
           <th className="py-3 px-4">Donation</th>
           <th className="py-3 px-4">Date</th>
+          <th className="py-3 px-4">Status</th>
           <th className="py-3 px-4">Comment</th>
         </tr>
       </thead>
@@ -60,14 +83,19 @@ const DonationTable = ({ data }: { data: Donation[] }) => (
               <td className="py-3 px-4 font-medium">{d.donor}</td>
               <td className="py-3 px-4 font-semibold text-green-600">${d.amount.toLocaleString()}</td>
               <td className="py-3 px-4 text-gray-500 text-xs whitespace-nowrap">
-                {parseDonationDate(d.time).toLocaleDateString("en-US")}
+                {formatDonationDate(d.time)}
+              </td>
+              <td className="py-3 px-4">
+                <Badge className={getStatusColor(d.status)}>
+                  {d.status.charAt(0).toUpperCase() + d.status.slice(1)}
+                </Badge>
               </td>
               <td className="py-3 px-4 text-gray-500">{d.comment}</td>
             </tr>
           ))
         ) : (
           <tr>
-            <td colSpan={4} className="py-4 text-center text-gray-400 italic">
+            <td colSpan={5} className="py-4 text-center text-gray-400 italic">
               No donations recorded for this month.
             </td>
           </tr>
@@ -92,7 +120,7 @@ export default function DonationsPage() {
 
   const monthName = new Date(year, month).toLocaleString("default", { month: "long" });
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const monthKey = `${year}-${monthName}`;
+  const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
 
   // Pulled out so we can re-run it after adding a donation
   const loadDonations = useCallback(async () => {

@@ -1,7 +1,8 @@
 export interface Donation {
   donor: string;
   amount: number;
-  time: string;      // ISO date string from DB (e.g. "2025-01-17" or "2025-01-17T00:50:00")
+  time: string;      // ideally use ISO string from DB later
+  status: string;
   comment: string;
 }
 
